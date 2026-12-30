@@ -22,5 +22,5 @@ jobs:
         run: |
           docker build -t trace:test .
           docker run --rm -d -p 127.0.0.1:7860:7860 --name smoke trace:test
-          curl --fail --retry 8 --retry-connrefused --retry-delay 2 http://127.0.0.1:7860/healthz
+          curl --fail --retry 8 --retry-all-errors --retry-delay 2 http://127.0.0.1:7860/healthz
           docker exec smoke python -c 'from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); page=b.new_page(); page.goto("http://127.0.0.1:7860"); page.wait_for_selector("#report h2"); b.close(); p.stop()'
