@@ -1,34 +1,86 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Trace · Partner research</title>
-<link rel="stylesheet" href="/static/site.css">
-<script defer src="/static/site.js"></script>
-</head>
-<body>
-<header><nav class="wrap">
-<div class="logo"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><g stroke="currentColor" stroke-width="3.6" fill="none"><path d="M2 9 16 2 30 9 16 16Z" fill="currentColor"/><path d="M2 16 16 23 30 16M2 23 16 30 30 23"/></g></svg>Trace</div>
-<span class="sub">Partner research</span>
-<div class="grow"></div>
-<button id="log">Run history</button>
-<a id="sheet" target="_blank" rel="noopener" hidden>Open Sheet ↗</a>
-<button id="run">▷ &nbsp; Run now</button>
-</nav></header>
-<main class="wrap">
-<section class="intro"><div><h1>Evaluation partners</h1><p>Which software companies could offer a realistic task for an AI agent?</p></div>
-<button id="status" aria-live="polite">Connecting…</button></section>
-<div id="notice" role="status" hidden></div>
-<div class="desk">
-<aside><div class="section-head">Companies <span id="count"></span></div>
-<div class="filter"><input type="search" placeholder="Find a company" id="search" aria-label="Find a company"><select id="fit" aria-label="Filter verdict"><option>All</option><option>Pursue</option><option>Verify</option><option>Pass</option><option>Retry</option></select></div>
-<div id="list"></div>
-<div class="hint"><b>Research another company</b><p id="hint">Add a domain in column A of the Sheet. Trace checks for new rows automatically.</p><button id="method">How fit is judged →</button></div>
-</aside>
-<article id="report"><p>Loading research…</p></article>
-<section id="sources"></section>
-</div>
-<footer>Trace &nbsp; / &nbsp; Company intelligence <a href="https://github.com/SumedhKolte/trace-intelligence" target="_blank" rel="noopener">Source code ↗</a> <a href="/docs" target="_blank" rel="noopener">API ↗</a></footer>
-</main>
-<dialog><button id="close" aria-label="Close">×</button><div id="modal"></div></dialog>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Trace · Partner research</title>
+    <link rel="stylesheet" href="/static/site.css" />
+    <script defer src="/static/site.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <div class="logo">
+          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+            <g stroke="currentColor" stroke-width="3.6" fill="none">
+              <path d="M2 9 16 2 30 9 16 16Z" fill="currentColor" />
+              <path d="M2 16 16 23 30 16M2 23 16 30 30 23" />
+            </g></svg
+          >Trace
+        </div>
+        <span class="sub">Partner research</span>
+        <div class="grow"></div>
+        <button id="log">Run history</button>
+        <a id="sheet" target="_blank" rel="noopener" hidden>Open Sheet ↗</a>
+        <button id="run">▷ &nbsp; Run now</button>
+      </nav>
+    </header>
+    <main class="wrap">
+      <section class="intro">
+        <div>
+          <h1>Evaluation partners</h1>
+          <p>
+            Which software companies could offer a realistic task for an AI
+            agent?
+          </p>
+        </div>
+        <button id="status" aria-live="polite">Connecting…</button>
+      </section>
+      <div id="notice" role="status" hidden></div>
+      <div class="desk">
+        <aside>
+          <div class="section-head">Companies <span id="count"></span></div>
+          <div class="filter">
+            <input
+              type="search"
+              placeholder="Find a company"
+              id="search"
+              aria-label="Find a company"
+            /><select id="fit" aria-label="Filter verdict">
+              <option>All</option>
+              <option>Pursue</option>
+              <option>Verify</option>
+              <option>Pass</option>
+              <option>Retry</option>
+            </select>
+          </div>
+          <div id="list"></div>
+          <div class="hint">
+            <b>Research another company</b>
+            <p id="hint">
+              Add a domain in column A of the Sheet. Trace checks for new rows
+              automatically.
+            </p>
+            <button id="method">How fit is judged →</button>
+          </div>
+        </aside>
+        <article id="report"><p>Loading research…</p></article>
+        <section id="sources"></section>
+      </div>
+      <footer>
+        Trace &nbsp; / &nbsp; Company intelligence
+        <a
+          href="https://github.com/SumedhKolte/trace-intelligence"
+          target="_blank"
+          rel="noopener"
+          >Source code ↗</a
+        >
+        <a href="/docs" target="_blank" rel="noopener">API ↗</a>
+      </footer>
+    </main>
+    <dialog>
+      <button id="close" aria-label="Close">×</button>
+      <div id="modal"></div>
+    </dialog>
+  </body>
+</html>

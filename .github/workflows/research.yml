@@ -1,0 +1,70 @@
+name: Scheduled research
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: research
+  cancel-in-progress: false
+jobs:
+  start:
+    if: vars.TRACE_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Start the deployed worker
+        env:
+          TRACE_URL: ${{ vars.TRACE_URL }}
+          RUN_SECRET: ${{ secrets.RUN_SECRET }}
+        run: |
+          test -n "$RUN_SECRET" && test -n "$TRACE_URL" || exit 1
+          curl --fail-with-body --silent --show-error --max-time 45 --retry 3 --retry-delay 10 \
+            --request POST --header "Authorization: Bearer $RUN_SECRET" "$TRACE_URL/api/run"
+          sleep 5
+          curl --fail --silent --show-error "$TRACE_URL/healthz" | jq -e '.status == "ok"'
+  batch:
+    if: vars.TRACE_URL == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: trace:batch
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Process Sheet and prepare public results
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          LLM_KEY: ${{ secrets.LLM_KEY }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+        run: |
+          docker create --name research -e GOOGLE_SERVICE_ACCOUNT_JSON -e LLM_KEY -e SHEET_ID \
+            -e PUBLIC_URL="https://sumedhkolte.github.io/trace-intelligence" trace:batch python -m app.batch
+          docker start -a research
+          docker cp research:/srv/trace/data/public ./public
+          test -s public/state.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  deploy:
+    needs: batch
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish research dashboard
+        id: deployment
+        uses: actions/deploy-pages@v4

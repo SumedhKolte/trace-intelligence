@@ -1,5 +1,7 @@
 # Trace
 
+[Open the deployed dashboard](https://sumedhkolte.github.io/trace-intelligence/) · [Latest JSON](https://sumedhkolte.github.io/trace-intelligence/state.json)
+
 **Which software companies should a founder approach about an AI evaluation pilot?**
 
 Trace reads company domains from Google Sheets. For each company it recommends a next step, cites the exact public excerpts behind it and proposes a task with a measurable pass condition. It also asks the partner one question that could change the call.
@@ -8,12 +10,14 @@ Trace reads company domains from Google Sheets. For each company it recommends a
 
 ![Trace dashboard showing the decision, proposed pilot and source excerpts](docs/dashboard.png)
 
-## Try it in a minute
+## Try it
+
+The hosted Pages edition uses a scheduled Docker job. It checks the Sheet every 15 minutes, then publishes a read-only dashboard. GitHub may delay scheduled starts. **View runs** opens the workflow. A repository writer can select **Run workflow** for an immediate check. The same code also runs as a continuous web service with a **Run now** button and a 45-second poll. The walkthrough shows the continuous service.
 
 1. Open the separately shared Google Sheet. In **Companies**, add a public domain such as `asana.com` in column A. The display name in B is optional. Leave C blank.
-2. The running worker checks every 45 seconds. **Run now** checks immediately. New rows appear in the dashboard once research finishes. A public visitor can trigger a check but cannot submit an arbitrary URL through the API.
+2. In continuous service mode the worker checks every 45 seconds. **Run now** checks immediately. New rows appear in the dashboard once research finishes. A public visitor can trigger a check but cannot submit an arbitrary URL through the API.
 3. Click an evidence ID to locate the cited excerpt. Open **What if a source is wrong?** and deselect a page. This recomputes the confidence ceiling using the remaining pages locally. It neither changes the record nor calls the LLM again.
-4. Click **Run now** again and check **Run history**. An unchanged list should produce zero new assessments. Change the Refresh value in C to force fresh research.
+4. In continuous service mode click **Run now** again and check **Run history**. An unchanged list should produce zero new assessments. Change the Refresh value in C to force fresh research.
 
 Use public company information only. The deployed dashboard displays names, domains and results publicly. Sheet edit access is separate. The app never contacts a prospective partner.
 
@@ -54,7 +58,7 @@ flowchart LR
 - **Groq** serves GPT-OSS 120B in JSON mode. The prompt treats page text as untrusted data. The model receives snippet IDs and excerpts. The collector owns the URLs. The worker retries malformed output once and applies bounded exponential backoff to per-company failures. Saved evidence allows a rate-limited model to retry without immediately revisiting the site.
 - **SQLite in WAL mode** commits a result and pending cloud write together. Firestore preserves the latest record per normalized domain across disposable container restarts. Local audit history is limited to the life of the disk. On a clean start the worker restores saved records before polling. If sync fails, the next poll compares saved output with the current Sheet. A fresh domain lookup before writing handles ordinary sorting. A concurrent edit in the final read/write window may require the next poll to reconcile.
 - **Google Sheets** uses service-account OAuth, never a public write URL. Typed cell updates prevent formula-like strings from executing. Only D through M are filled. Duplicate domains share one record. The first occurrence controls name and refresh value. A conflict in refresh values is flagged. Removing a row hides it after polling but does not delete database history.
-- **GitHub Actions** runs lint, tests, a Docker build and a browser smoke test on pushes and pull requests. A separate scheduled workflow posts to the deployed worker every 15 minutes. It verifies acceptance and health. See Run history for individual outcomes. GitHub scheduling and free hosting can introduce delays.
+- **GitHub Actions** runs lint, tests, a Docker build and a browser smoke test on pushes and pull requests. A separate scheduled workflow starts a Docker batch every 15 minutes, or posts to the running worker if TRACE_URL is set. It verifies acceptance and health. See Run history for individual outcomes. GitHub scheduling and free hosting can introduce delays.
 
 ## Setup
 
@@ -101,7 +105,9 @@ docker run --rm -p 127.0.0.1:7860:7860 -v trace-data:/srv/trace/data \
   -e FIRESTORE -e PUBLIC_URL trace
 ```
 
-On a free CPU Docker Space, use port 7860 and copy the Dockerfile, .dockerignore, requirements.txt and app directory. Set credentials in Space secrets, enable FIRESTORE and set PUBLIC_URL. Do not place secrets in a repository or Docker build arguments. Configure the GitHub Actions repository variable TRACE_URL with that same origin and the repository secret RUN_SECRET with the matching token. Run the Scheduled research workflow once to verify deployment.
+**Batch deployment** — Enable GitHub Pages with Actions as source. Set SHEET_ID, GOOGLE_SERVICE_ACCOUNT_JSON and LLM_KEY as Actions secrets. Leave TRACE_URL unset. Update the Pages URL in research.yml and links in site.js for your fork. The batch image restores Firestore, processes the queue once, and exports only the UI and public JSON to Pages. The last successful deployment stays readable between runs. Run history in this mode covers the current batch. See GitHub Actions for prior jobs.
+
+**Continuous service** — On a free CPU Docker Space, use port 7860 and copy the Dockerfile, .dockerignore, requirements.txt and app directory. Set credentials in Space secrets, enable FIRESTORE and set PUBLIC_URL. Do not place secrets in a repository or Docker build arguments. Configure the GitHub Actions repository variable TRACE_URL with that same origin and the repository secret RUN_SECRET with the matching token. Run the Scheduled research workflow once to verify deployment.
 
 ### Query and trigger
 
