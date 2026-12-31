@@ -72,7 +72,7 @@ class Pipeline:
         self.active = None
         self.last_check = None
         self.issue = ""
-        self.active_hosts = None
+        self.active_hosts = set()
 
     def get(self, host):
         record = self.db.execute("SELECT payload FROM companies WHERE host=?", (host,)).fetchone()
@@ -94,8 +94,8 @@ class Pipeline:
     def state(self):
         items = [
             json.loads(row[0])
-            for row in self.db.execute("SELECT payload FROM companies ORDER BY rowid DESC")
-            if self.active_hosts is None or json.loads(row[0])["host"] in self.active_hosts
+            for row in self.db.execute("SELECT payload,host FROM companies ORDER BY rowid DESC")
+            if row[1] in self.active_hosts
         ]
         cur = self.db.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 12")
         logs = [
@@ -221,6 +221,9 @@ class Pipeline:
                             "INSERT INTO runs VALUES(NULL,?,?,'Running',0,0,0)", (started, trigger)
                         ).lastrowid
                 for host, name, rev, old in queue[:5]:
+                    # A previous company can take seconds. Do not visit a removed or replaced row.
+                    if parse(rows).get(host) != (name, rev):
+                        continue
                     item = await self.process(host, name, rev, old)
                     done += 1
                     failed += int(bool(item.get("error")))
@@ -228,6 +231,10 @@ class Pipeline:
                     if self.cloud:
                         await self.cloud.flush(self)
                     rows = await self.sheet.read()
+                    current = parse(rows)
+                    self.active_hosts = {
+                        key for key, value in planned.items() if current.get(key) == value
+                    }
                     writes += await self.sync(rows, planned)
                 if not queue:
                     writes = await self.sync(rows, planned)
@@ -251,5 +258,11 @@ class Pipeline:
                             (started, trigger, status, done, failed, writes),
                         )
                     self.db.execute("DELETE FROM runs WHERE id <= (SELECT max(id)-200 FROM runs)")
+                if self.cloud and self.restored and (run_id or writes or self.issue):
+                    try:
+                        await self.cloud.save_runs(self.state()["runs"])
+                    except Exception as exc:
+                        # Audit history is best effort and must not invalidate a saved verdict.
+                        print("Run summary unavailable:", type(exc).__name__, flush=True)
                 self.phase = "Idle"
                 self.active = None

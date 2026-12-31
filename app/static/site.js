@@ -199,7 +199,7 @@ function method() {
 function logs() {
   logOpen = true;
   modal(
-    `<h2>Run history</h2><p class="subtle">${esc(state.mode)} · Checks every ${state.interval}s while online. Empty polls are omitted.</p>` +
+    `<h2>Run history</h2><p class="subtle">${esc(state.mode)} · ${batch ? "Scheduled every 15 minutes. GitHub can delay starts." : "Checks every " + state.interval + " seconds while online. Empty polls are omitted."}</p>` +
       (state.runs
         .map(
           (r) =>
@@ -267,7 +267,11 @@ async function load() {
       : !idle
         ? state.phase + " " + (state.active || "")
         : state.checked
-          ? state.mode + " · Checked " + clock(state.checked)
+          ? state.mode +
+            " · Checked " +
+            date(state.checked) +
+            " at " +
+            clock(state.checked)
           : "Starting…";
     $("status").className = state.issue ? "warn" : idle ? "" : "busy";
     $("run").disabled = !idle;
@@ -284,7 +288,7 @@ async function load() {
     if (batch) {
       $("run").textContent = "View runs ↗";
       $("hint").textContent =
-        "Add a domain in the shared Sheet. A GitHub Action checks the queue every 15 minutes. Start a manual run from Actions with repository access.";
+        "Add a domain in the shared Sheet. Checks are scheduled every 15 minutes. GitHub can delay starts. Repository writers can start a run from Actions.";
     }
     if (state.issue) notice(state.issue);
     else if (

@@ -15,7 +15,7 @@ async def main():
     directory = Path(os.getenv("DATA_DIR", "data"))
     directory.mkdir(exist_ok=True)
     worker = Pipeline(directory / "batch.db", GoogleSheet(), Firestore())
-    await worker.run("GitHub")
+    await worker.run("Schedule" if os.getenv("TRIGGER") == "schedule" else "Manual")
     if worker.issue:
         raise SystemExit("Could not reconcile the Sheet and database")
     state = worker.state()

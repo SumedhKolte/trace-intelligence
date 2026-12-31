@@ -17,6 +17,30 @@ class Firestore:
         )
         self.base = f"https://firestore.googleapis.com/v1/projects/{info['project_id']}/databases/(default)/documents/companies"
 
+        self.runs_url = self.base.rsplit("/", 1)[0] + "/audit/recent"
+
+    async def save_runs(self, runs):
+        # A small ring of anonymous counters survives replacement of the container.
+        async with httpx.AsyncClient(timeout=10) as client:
+            await self.request(
+                client, self.runs_url, {"fields": {"runs": {"stringValue": json.dumps(runs[:12])}}}
+            )
+
+    async def restore_runs(self, client, worker):
+        if worker.db.execute("SELECT 1 FROM runs LIMIT 1").fetchone():
+            return
+        try:
+            doc = await self.request(client, self.runs_url)
+            rows = json.loads(doc["fields"]["runs"]["stringValue"])
+            with worker.db:
+                worker.db.executemany(
+                    "INSERT INTO runs(started,trigger,status,processed,failed,writes) VALUES (:started,:trigger,:status,:processed,:failed,:writes)",
+                    reversed(rows[:12]),
+                )
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 404:
+                print("Run history unavailable:", exc.response.status_code, flush=True)
+
     async def request(self, client, url, body=None, params=None):
         if not self.creds.valid:
             await asyncio.wait_for(asyncio.to_thread(self.creds.refresh, Request()), 25)
@@ -31,6 +55,7 @@ class Firestore:
 
     async def restore(self, worker):
         async with httpx.AsyncClient(timeout=15) as client:
+            await self.restore_runs(client, worker)
             params = {"pageSize": 100}
             while True:
                 data = await self.request(client, self.base, params=params)

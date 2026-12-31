@@ -270,3 +270,45 @@ async def test_typed_sheet_write(monkeypatch):
 
     monkeypatch.setattr(sheet, "request", capture)
     await sheet.write({6: ["Pursue", 0.7, "=1+2"]})
+
+
+@pytest.mark.asyncio
+async def test_removed_rows_are_not_processed(worker, monkeypatch):
+    async def change_queue(host):
+        worker.hits.append(host)
+        worker.sheet.path.write_text(json.dumps([["linear.app"]]))
+        return E, []
+
+    monkeypatch.setattr(pipeline, "collect", change_queue)
+    await worker.run("Test")
+    assert worker.hits == ["linear.app"]
+    assert [x["host"] for x in worker.state()["companies"]] == ["linear.app"]
+    worker.sheet.path.write_text("[]")
+    await worker.run("Poll")
+    assert worker.state()["companies"] == []
+    assert worker.get("linear.app") is not None
+
+
+@pytest.mark.asyncio
+async def test_restored_history_and_initial_privacy(tmp_path, worker, monkeypatch):
+    from app.cloud import Firestore
+
+    cloud = Firestore.__new__(Firestore)
+    cloud.runs_url = "https://example.org/audit/recent"
+    store = {}
+
+    async def request(client, url, body=None):
+        if body:
+            store.update(body)
+        return store
+
+    monkeypatch.setattr(cloud, "request", request)
+    await worker.run("Manual")
+    await worker.run("Schedule")
+    await cloud.save_runs(worker.state()["runs"])
+    p = pipeline.Pipeline(tmp_path / "restore.db", worker.sheet)
+    p.save(worker.get("linear.app"))
+    assert not p.state()["companies"]
+    await cloud.restore_runs(None, p)
+    await cloud.restore_runs(None, p)
+    assert [r["trigger"] for r in p.state()["runs"]] == ["Schedule", "Manual"]

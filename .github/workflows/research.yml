@@ -47,7 +47,7 @@ jobs:
           LLM_KEY: ${{ secrets.LLM_KEY }}
           SHEET_ID: ${{ secrets.SHEET_ID }}
         run: |
-          docker create --name research -e GOOGLE_SERVICE_ACCOUNT_JSON -e LLM_KEY -e SHEET_ID \
+          docker create --name research -e TRIGGER="${{ github.event_name }}" -e GOOGLE_SERVICE_ACCOUNT_JSON -e LLM_KEY -e SHEET_ID \
             -e PUBLIC_URL="https://sumedhkolte.github.io/trace-intelligence" trace:batch python -m app.batch
           docker start -a research
           docker cp research:/srv/trace/data/public ./public
