@@ -11,6 +11,7 @@ import httpx
 
 from .enrich import collect, domain
 from .judge import judge
+from .review import review
 
 
 def stamp():
@@ -73,6 +74,12 @@ class Pipeline:
         self.last_check = None
         self.issue = ""
         self.active_hosts = set()
+        self.events = []
+        self.synced = set()
+
+    def mark(self, phase):
+        self.phase = phase
+        self.events.append({"step": phase, "at": stamp()})
 
     def get(self, host):
         record = self.db.execute("SELECT payload FROM companies WHERE host=?", (host,)).fetchone()
@@ -103,8 +110,11 @@ class Pipeline:
         ]
         for item in items:
             item.pop("revision", None)
+            item.pop("draft", None)
+            item["synced"] = item["host"] in self.synced
         return dict(
             companies=items,
+            events=list(self.events),
             runs=logs,
             phase=self.phase,
             active=self.active,
@@ -124,17 +134,34 @@ class Pipeline:
             attempt=old["attempt"] + 1 if retry else 1,
         )
         self.active = host
-        self.phase = "Reading public pages"
+        self.synced.discard(host)
+        self.events = []
+        upgrade = bool(
+            old
+            and old["revision"] == rev
+            and old.get("decision")
+            and "review" not in old["decision"]
+        )
+        draft = old.get("draft") if retry else old["decision"] if upgrade else None
+        reuse = upgrade or (retry and old["evidence"] and (draft or old["attempt"] < 4))
+        self.mark("Restoring evidence" if reuse else "Reading public pages")
         try:
-            if retry and old["evidence"] and old["attempt"] < 4:
+            if reuse:
+                item["collected"] = old.get("collected", old["updated"])
                 item.update(evidence=old["evidence"], gaps=old["gaps"])
             else:
                 item["evidence"], item["gaps"] = await collect(host)
+                item["collected"] = stamp()
             if not item["evidence"]:
                 raise ValueError("No public evidence")
-            self.phase = "Evaluating evidence"
-            item["decision"] = await judge(host, item["evidence"])
+            self.mark("Restoring judgment" if draft else "Evaluating evidence")
+            if not draft:
+                draft = await judge(host, item["evidence"])
+            self.mark("Checking claims")
+            item["decision"] = await review(host, draft, item["evidence"])
         except Exception as exc:
+            if draft:
+                item["draft"] = draft
             message = (
                 "No usable public page. Check the domain or try later."
                 if not item["evidence"]
@@ -146,6 +173,8 @@ class Pipeline:
                 error=message,
                 retryAt=time.time() + min(3600, 60 * 2 ** min(6, item["attempt"] - 1)),
             )
+        self.mark("Saving for retry" if item.get("error") else "Saving decision")
+        item["events"] = list(self.events)
         item["updated"] = stamp()
         self.save(item)
         return item
@@ -153,6 +182,7 @@ class Pipeline:
     async def sync(self, rows, planned):
         # Reconcile by domain, never by the original row number.
         changes = {}
+        matched = set()
         for i, row in enumerate(rows, 2):
             raw, _name, rev = unpack(row)
             try:
@@ -176,9 +206,11 @@ class Pipeline:
                     out = ["Queued"] + [""] * 9
                 else:
                     out = cells(item)
+                    matched.add(host)
             if (row[3:] + [""] * 10)[:10] != out:
                 changes[i] = out
         await self.sheet.write(changes)
+        self.synced = matched
         return len(changes)
 
     async def run(self, trigger):
@@ -189,7 +221,8 @@ class Pipeline:
             run_id = None
             done = failed = writes = 0
             status = "Complete"
-            self.phase = "Checking rows"
+            self.events = []
+            self.mark("Checking rows")
             try:
                 if self.cloud and not self.restored:
                     await self.cloud.restore(self)
@@ -211,7 +244,9 @@ class Pipeline:
                                     "UPDATE companies SET payload=? WHERE host=?",
                                     (json.dumps(old), host),
                                 )
-                        if not old.get("error") or old["retryAt"] > time.time():
+                        if old.get("decision", {}).get("review") or (
+                            old.get("error") and old["retryAt"] > time.time()
+                        ):
                             continue
                     queue.append((host, name, rev, old))
                 queue.sort(key=lambda q: bool(q[3] and q[3].get("error")))
@@ -227,7 +262,7 @@ class Pipeline:
                     item = await self.process(host, name, rev, old)
                     done += 1
                     failed += int(bool(item.get("error")))
-                    self.phase = "Syncing verdicts"
+                    self.mark("Syncing verdicts")
                     if self.cloud:
                         await self.cloud.flush(self)
                     rows = await self.sheet.read()
@@ -264,5 +299,6 @@ class Pipeline:
                     except Exception as exc:
                         # Audit history is best effort and must not invalidate a saved verdict.
                         print("Run summary unavailable:", type(exc).__name__, flush=True)
+                self.events = []
                 self.phase = "Idle"
                 self.active = None

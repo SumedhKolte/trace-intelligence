@@ -153,6 +153,11 @@ def worker(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pipeline, "collect", collect)
     monkeypatch.setattr(pipeline, "judge", judge)
+
+    async def review(host, initial, evidence):
+        return {**initial, "review": {"support": "Supported"}}
+
+    monkeypatch.setattr(pipeline, "review", review)
     return p
 
 
@@ -312,3 +317,77 @@ async def test_restored_history_and_initial_privacy(tmp_path, worker, monkeypatc
     await cloud.restore_runs(None, p)
     await cloud.restore_runs(None, p)
     assert [r["trigger"] for r in p.state()["runs"]] == ["Schedule", "Manual"]
+
+
+def test_critic_downgrade_and_guardrails():
+    from app.review import adjudicate, validate
+
+    initial = decide()
+    fixture = dict(
+        action="Assign issue A to Mira",
+        record="issue",
+        field="owner",
+        before="Alex",
+        after="Mira",
+        citation="E2",
+        prerequisite="Approve an isolated demo workspace.",
+    )
+    raw = dict(
+        support="Partial",
+        reason="Intake is implied by [E1] but only assignment is explicit [E2].",
+        citations=["E1", "E2"],
+        fixture=fixture,
+    )
+
+    def check(**kwargs):
+        return validate(json.dumps({**raw, **kwargs}), initial)
+
+    reviewed = adjudicate(initial, check())
+    assert reviewed["fit"] == "Verify" and reviewed["confidence"] == 55
+    assert initial["fit"] == "Pursue" and reviewed["review"]["initial"] == "Pursue"
+    assert reviewed["task"] == fixture["action"]
+    assert adjudicate(initial, check(support="Supported"))["fit"] == "Pursue"
+    assert adjudicate(initial, check(support="Unsupported"))["task"] == ""
+    assert adjudicate(initial, check(support="Supported", fixture=None))["fit"] == "Verify"
+    for patch in (
+        {"reason": "This text cites [E44]."},
+        {"citations": ["E1"]},
+        {"fixture": {**fixture, "after": "Alex"}},
+        {"fixture": {**fixture, "citation": "E3"}},
+    ):
+        with pytest.raises(ValueError):
+            check(**patch)
+
+
+@pytest.mark.asyncio
+async def test_review_retry_and_legacy_upgrade(worker, monkeypatch):
+    worker.sheet.path.write_text(json.dumps([["linear.app"]]))
+
+    async def fail(*args):
+        raise TimeoutError()
+
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "review", fail)
+        await worker.run("Manual")
+    assert worker.get("linear.app")["draft"]
+    record = worker.state()["companies"][0]
+    assert "draft" not in record and "decision" not in record
+    old = worker.get("linear.app")
+    old["retryAt"] = 0
+    worker.save(old)
+    monkeypatch.setattr(pipeline, "judge", fail)
+    await worker.run("Manual")
+    record = worker.get("linear.app")
+    assert record["decision"]["review"]["support"] == "Supported"
+    del record["decision"]["review"]
+    worker.save(record)
+    await worker.run("Manual")
+    item = worker.state()["companies"][0]
+    assert item["synced"] and item["decision"]["review"]
+    assert [e["step"] for e in item["events"]] == [
+        "Restoring evidence",
+        "Restoring judgment",
+        "Checking claims",
+        "Saving decision",
+    ]
+    assert worker.hits == ["linear.app"]

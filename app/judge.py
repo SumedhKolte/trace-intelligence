@@ -58,7 +58,7 @@ def local_model():
     )
 
 
-def infer_local(messages):
+def infer_local(messages, schema_type=Decision):
     from llama_cpp import LlamaGrammar
 
     prompt = (
@@ -68,30 +68,42 @@ def infer_local(messages):
         )
         + "<|im_start|>assistant\n<think>\n\n</think>\n\n"
     )
-    schema = Decision.model_json_schema()
+    schema = schema_type.model_json_schema()
     grammar = LlamaGrammar.from_json_schema(json.dumps(schema), verbose=False)
     return local_model()(
         prompt, grammar=grammar, max_tokens=650, temperature=0, seed=42, stop=["<|im_end|>"]
     )["choices"][0]["text"]
 
 
-async def complete(messages):
+async def complete(messages, schema_type=Decision):
     if os.getenv("MODEL_PATH"):
-        return await asyncio.to_thread(infer_local, messages)
+        return await asyncio.to_thread(infer_local, messages, schema_type)
     key = os.getenv("LLM_KEY")
     if not key:
         raise RuntimeError("Missing model configuration")
     async with httpx.AsyncClient(timeout=40) as client:
-        response = await client.post(
-            os.getenv("LLM_URL", "https://api.groq.com/openai/v1/chat/completions"),
-            headers={"Authorization": "Bearer " + key},
-            json={
-                "model": model_name(),
-                "messages": messages,
-                "response_format": {"type": "json_object"},
-                "temperature": 0.1,
-            },
-        )
+        for attempt in range(2):
+            response = await client.post(
+                os.getenv("LLM_URL", "https://api.groq.com/openai/v1/chat/completions"),
+                headers={"Authorization": "Bearer " + key},
+                json={
+                    "model": model_name(),
+                    "messages": messages,
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.1,
+                    **(
+                        {"reasoning_effort": "low"}
+                        if model_name().startswith("openai/gpt-oss")
+                        else {}
+                    ),
+                },
+            )
+            if response.status_code != 429 or attempt:
+                break
+            delay = response.headers.get("retry-after", "15")
+            if not delay.isdecimal() or int(delay) > 60:
+                break
+            await asyncio.sleep(int(delay) + 1)
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"]
 
