@@ -16,7 +16,7 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements-dev.txt
       - run: ruff check app tests && ruff format --check app tests
-      - run: node --check app/static/site.js
+      - run: node --check app/static/site.js && node tests/pilot.cjs
       - run: python -m pytest -q
       - name: Build and smoke-test the container
         run: |

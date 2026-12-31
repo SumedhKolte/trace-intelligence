@@ -11,7 +11,7 @@ import httpx
 
 from .enrich import collect, domain
 from .judge import judge
-from .review import review
+from .review import original, review
 
 
 def stamp():
@@ -140,9 +140,9 @@ class Pipeline:
             old
             and old["revision"] == rev
             and old.get("decision")
-            and "review" not in old["decision"]
+            and old["decision"].get("review", {}).get("version") != 2
         )
-        draft = old.get("draft") if retry else old["decision"] if upgrade else None
+        draft = old.get("draft") if retry else original(old["decision"]) if upgrade else None
         reuse = upgrade or (retry and old["evidence"] and (draft or old["attempt"] < 4))
         self.mark("Restoring evidence" if reuse else "Reading public pages")
         try:
@@ -244,7 +244,7 @@ class Pipeline:
                                     "UPDATE companies SET payload=? WHERE host=?",
                                     (json.dumps(old), host),
                                 )
-                        if old.get("decision", {}).get("review") or (
+                        if old.get("decision", {}).get("review", {}).get("version") == 2 or (
                             old.get("error") and old["retryAt"] > time.time()
                         ):
                             continue

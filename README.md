@@ -10,9 +10,17 @@ Trace reads company domains from Google Sheets. For each company it recommends a
 
 ![Trace dashboard showing the decision, proposed pilot and source excerpts](docs/dashboard.png)
 
+## A two-minute review
+
+1. Open [Sentry](https://sumedhkolte.github.io/trace-intelligence/#sentry.io) and click **Test the pilot**. Grade the proposed output. Choose **Try a side effect**. The intended pull request still exists, but the grader now fails the attempt because the control record changed.
+2. Open [Stripe](https://sumedhkolte.github.io/trace-intelligence/#stripe.com) and expand **Inspect first judgment**. The initial proposal included marking an invoice paid. The citations support creating an invoice. The second review caught the gap and moved the recommendation to Verify.
+3. Choose **Compare partners** to see the proposed action and the question to resolve for each candidate. The table sorts by verdict, confidence, cited pages and name. **Trace run** shows actual stage start times. **Run history** reports counts across the last 12 logged runs, including failed attempts.
+
+These are examples from the original review set. A fresh run can change a decision.
+
 ## Try it
 
-The hosted Pages edition uses a scheduled Docker job. Each successful batch publishes an interactive, read-only dashboard. The cron expression requests a check every 15 minutes. GitHub may delay or skip starts, sometimes for hours. The dashboard displays the last actual check in your local time. **View runs** opens the workflow. A repository writer can select **Run workflow** for an immediate check. The same code also runs as a continuous web service with a **Run now** button and a 45-second poll. The walkthrough shows the continuous service.
+The hosted Pages edition uses a scheduled Docker job. Each successful batch publishes an interactive, read-only dashboard. The cron expression requests a check every 15 minutes. GitHub may delay or skip starts, sometimes for hours. The dashboard displays the last actual check in your local time. **View runs** opens the workflow. A repository writer can select **Run workflow** for an immediate check. The same code also runs as a continuous web service with a **Run now** button and a 45-second poll. The walkthrough shows the continuous service running locally.
 
 1. Open the separately shared Google Sheet. In **Companies**, add a public domain such as `asana.com` in column A. The display name in B is optional. Leave C blank.
 2. In continuous service mode the worker checks every 45 seconds. **Run now** checks immediately. New rows appear in the dashboard once research finishes. A public visitor can trigger a check but cannot submit an arbitrary URL through the API.
@@ -27,12 +35,30 @@ I chose an outreach decision inspired by [LH2’s description of real software e
 
 | Call | Decision rule |
 | --- | --- |
-| Pursue | The model identifies a concrete workflow, a proposed task and a pass condition. Code requires at least two different cited pages and confidence of at least 60%. |
+| Pursue | The model identifies a concrete workflow, a proposed task and a pass condition. Code requires at least two different cited pages, confidence of at least 60%, a supported review and a valid fixture. |
 | Verify | The opportunity is plausible but a critical detail is missing, or the outreach threshold fails. |
 | Pass | There is affirmative evidence of mismatch, such as a parked documentation domain. Common missing-evidence rationales are downgraded to Verify. |
 | Retry pending | A collection or model failure is an operational issue. No fit judgment is invented. |
 
 An LLM estimate is capped at **45%** with one cited page, **78%** with two and **90%** with three or more. These are policy choices that keep a single marketing page below the outreach threshold. They are uncalibrated. Multiple first-party pages may still repeat the same claim. The evidence panel separates cited passages from every collected passage. Validation catches missing or invented IDs. A human still needs to check whether each passage actually supports the model's interpretation. Tasks and checks are proposals.
+
+### How the second review works
+
+A separate request to the same Groq model sees only the proposal and its cited excerpts. It challenges the action and can propose a narrower synthetic task. It cannot promote a decision. A challenged Pursue or Pass becomes Verify with a 55% ceiling. A Pursue without a usable fixture gets the same treatment. The original call is retained for inspection. The reviewer can make correlated errors or be too conservative. It never establishes contractual permissions.
+
+If review fails, the worker retains the draft privately for a retry. When the review policy changes, it can recheck existing judgments from their saved evidence. **Trace run** distinguishes restored stages from new collection. The continuous server also reports live progress. A Pages snapshot contains completed work as of its displayed check time.
+
+### Run a pilot offline
+
+A blueprint describes a synthetic two-record model. The first case changes just A, the second repeats that request and the third withholds permission. The browser checks exact final state, including the untouched control B. A null value means absent. These tests exercise a proposed grader. No agent is being run on a real customer account.
+
+Download a blueprint from **Test the pilot**. Supply an array of three output objects in case order, each keyed by A and B. For the Sentry example the first object could be `{"A":"FixCrash","B":"Control B"}`. Use the generated values from your download. Node runs the same grader as the browser and rejects extra records.
+
+```bash
+node tools/grade.cjs sentry.io-pilot.json outputs.json
+# Exit 0 when all three pass, 1 for any failed case
+node tests/pilot.cjs
+```
 
 ## Architecture
 
@@ -46,7 +72,8 @@ flowchart LR
   D --> E[Linked docs, workflows, pricing and GitHub]
   E --> G[Groq JSON verdict]
   G --> V[Pydantic and evidence checks]
-  V --> Q[(SQLite)]
+  V --> R[Second review and pilot fixture]
+  R --> Q[(SQLite)]
   Q --> F[(Firestore checkpoint)]
   F -->|Typed update to D through M| S
   Q --> U[Dashboard and query API]
@@ -122,4 +149,4 @@ A 202 response acknowledges a check. Poll the state endpoint for progress. The p
 
 ## What I would change next
 
-Collect human decisions on a small evaluation set before adjusting the confidence caps. Add an independent citation verifier for entailment and a dedicated browser sandbox. At larger volumes, use a durable task queue, per-domain leases and stable row IDs. The current design deliberately targets one small reviewer Sheet.
+Collect human decisions on a small evaluation set before adjusting the confidence caps. Measure false rejections from the second review and isolate Chromium in a dedicated sandbox. At larger volumes, use a durable task queue, per-domain leases and stable row IDs. The current design deliberately targets one small reviewer Sheet.

@@ -155,7 +155,7 @@ def worker(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "judge", judge)
 
     async def review(host, initial, evidence):
-        return {**initial, "review": {"support": "Supported"}}
+        return {**initial, "review": {"support": "Supported", "version": 2}}
 
     monkeypatch.setattr(pipeline, "review", review)
     return p
@@ -320,7 +320,7 @@ async def test_restored_history_and_initial_privacy(tmp_path, worker, monkeypatc
 
 
 def test_critic_downgrade_and_guardrails():
-    from app.review import adjudicate, validate
+    from app.review import adjudicate, original, validate
 
     initial = decide()
     fixture = dict(
@@ -342,10 +342,14 @@ def test_critic_downgrade_and_guardrails():
     def check(**kwargs):
         return validate(json.dumps({**raw, **kwargs}), initial)
 
+    assert check(reason="Assignment is explicit in the second excerpt.")["reason"].endswith(
+        "[E1] [E2]"
+    )
     reviewed = adjudicate(initial, check())
     assert reviewed["fit"] == "Verify" and reviewed["confidence"] == 55
     assert initial["fit"] == "Pursue" and reviewed["review"]["initial"] == "Pursue"
     assert reviewed["task"] == fixture["action"]
+    assert original(reviewed) == initial
     assert adjudicate(initial, check(support="Supported"))["fit"] == "Pursue"
     assert adjudicate(initial, check(support="Unsupported"))["task"] == ""
     assert adjudicate(initial, check(support="Supported", fixture=None))["fit"] == "Verify"

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>Trace · Partner research</title>
     <link rel="stylesheet" href="/static/site.css" />
+    <script defer src="/static/pilot.js"></script>
     <script defer src="/static/site.js"></script>
   </head>
   <body>
@@ -20,6 +21,13 @@
         </div>
         <span class="sub">Partner research</span>
         <div class="grow"></div>
+        <button
+          id="theme"
+          aria-label="Switch color scheme"
+          title="Switch color scheme"
+        >
+          ◐
+        </button>
         <button id="log">Run history</button>
         <a id="sheet" target="_blank" rel="noopener" hidden>Open Sheet ↗</a>
         <button id="run">▷ &nbsp; Run now</button>
@@ -28,14 +36,18 @@
     <main class="wrap">
       <section class="intro">
         <div>
+          <div class="label">
+            Founder’s office &nbsp; / &nbsp; Agent evaluations
+          </div>
           <h1>Evaluation partners</h1>
-          <p>
-            Which software companies could offer a realistic task for an AI
-            agent?
-          </p>
+          <p>Who should we approach for a pilot, and how would we grade it?</p>
         </div>
-        <button id="status" aria-live="polite">Connecting…</button>
+        <div class="overview">
+          <div id="metrics"></div>
+          <button id="status" aria-live="polite">Connecting…</button>
+        </div>
       </section>
+      <div id="activity" aria-live="polite" hidden></div>
       <div id="notice" role="status" hidden></div>
       <div class="desk">
         <aside>
@@ -54,6 +66,9 @@
               <option>Retry</option>
             </select>
           </div>
+          <button id="compare" class="outline">
+            Compare partners &nbsp; ↗
+          </button>
           <div id="list"></div>
           <div class="hint">
             <b>Research another company</b>

@@ -23,7 +23,7 @@ async def main():
     out = directory / "public"
     out.mkdir(exist_ok=True)
     root = Path(__file__).parent / "static"
-    for file in ["site.css", "site.js"]:
+    for file in ["site.css", "site.js", "pilot.js"]:
         copyfile(root / file, out / file)
     page = (root / "index.html").read_text()
     page = page.replace("/static/", "./").replace('href="/docs"', 'href="./state.json"')

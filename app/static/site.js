@@ -80,14 +80,17 @@ function report() {
         ? `<button class="ref" data-id="${id}">${id}</button>`
         : m,
     );
+  const r = d?.review;
   $("report").innerHTML =
     `<div class="title"><h2>${esc(c.name)}</h2>${tag(verdict(c))}</div>
-  <div class="meta"><a target="_blank" rel="noopener noreferrer" href="https://${esc(c.host)}">${esc(c.host)} ↗</a><span>/</span>${date(c.updated)}</div>` +
+  <div class="meta"><a target="_blank" rel="noopener noreferrer" href="https://${esc(c.host)}">${esc(c.host)} ↗</a><span>/</span>${date(c.collected || c.updated)} <button class="link" id="timeline">Trace run ↗</button></div>` +
     (d
       ? `<div class="label">Why this call</div><p class="reason">${refs(d.rationale)}</p>
   <div class="row"><button class="link" id="why">Confidence ⓘ</button><span class="score">${d.confidence}%</span></div>
   <meter min="0" max="100" aria-label="Confidence" value="${d.confidence}"></meter>
   <p class="note">${esc(d.policy || "Based on " + d.citations.length + " excerpts from " + sourceCount(c) + " cited " + (sourceCount(c) === 1 ? "page." : "pages."))}</p>
+  ${r ? `<div class="audit"><div class="row"><b>Evidence review</b><span>${esc(r.initial === d.fit ? r.support : r.initial + " → " + d.fit)}</span></div>${r.reason === d.rationale ? "" : `<p>${refs(r.reason)}</p>`}${r.originalReason ? `<details><summary>Inspect first judgment</summary><p>${refs(r.originalReason)}</p><p>${esc(r.originalTask)}</p></details>` : ""}</div>` : ""}
+  ${r?.fixture ? `<button id="lab"><span><b>Test the pilot</b><small>3 cases · ${esc(r.fixture.record)} · synthetic data</small></span><span aria-hidden="true">→</span></button>` : ""}
   ${
     d.task && d.check
       ? `<div class="pilot"><h3>Proposed pilot</h3>
@@ -99,6 +102,8 @@ function report() {
   <div class="ask"><div class="row"><span class="label">Ask the partner</span><button class="link" id="copy">Copy</button></div><p>${esc(d.question)}</p></div>
   <p class="note">Judged by ${esc(d.model)} &nbsp; · &nbsp; <button class="link" id="save">Export brief ↓</button></p>`
       : `<h3>Research paused</h3><p>${esc(c.error)}</p><p class="note">Attempt ${c.attempt}. Next retry after ${clock(c.retryAt * 1000)}.</p>`);
+  $("timeline").onclick = () => timeline(c);
+  if ($("lab")) $("lab").onclick = () => pilot(c);
   if (d) {
     $("why").onclick = method;
     $("copy").onclick = async () => {
@@ -115,6 +120,9 @@ function report() {
         c.updated,
         d.fit + " · " + d.confidence + "%",
         d.rationale,
+        ...(r
+          ? ["Evidence review · " + r.initial + " → " + d.fit, r.reason]
+          : []),
         "Proposed task",
         d.task,
         "Pass condition",
@@ -184,22 +192,28 @@ function simulate() {
   for (const e of c.evidence)
     $("ev-" + e.id)?.classList.toggle("dim", hidden.has(e.url));
 }
-function modal(html) {
+function modal(html, wide = false) {
+  dialog.classList.toggle("wide", wide);
+  dialog.scrollTop = 0;
   $("modal").innerHTML = html;
-  document.querySelector("dialog").showModal();
+  if (!dialog.open) dialog.showModal();
 }
 function method() {
   const d = chosen()?.decision;
   modal(`<h2>How Trace decides</h2><p>Should a founder approach this company about testing an agent in a replica of its software?</p>
   <p><b>Pursue</b> requires a repeatable action, a checkable result, at least two cited pages and confidence of 60% or higher.</p>
   <p><b>Verify</b> means an important question remains. <b>Pass</b> needs evidence that the product does not fit. A blocked site goes back into the queue.</p>
+  <p>A second call to the same model reads just the cited quotes and challenges the proposed action. A challenged Pursue or Pass moves to Verify with confidence limited to 55%. Pursue also requires a usable test case. Both calls can miss the same mistake.</p>
   <p>One cited page caps confidence at 45%, two at 78%, and three or more at 90%. Several pages can share one publisher. These are conservative limits, not measured success probabilities.</p>
   ${d ? `<div class="simulation">Model estimate ${d.rawConfidence}% &nbsp; / &nbsp; Limit ${d.cap}% &nbsp; / &nbsp; Displayed ${d.confidence}%</div>` : ""}`);
 }
 function logs() {
   logOpen = true;
+  const finished = state.runs.filter((r) => r.status !== "Running");
+  const complete = finished.filter((r) => r.status === "Complete").length;
+  const total = (k) => finished.reduce((v, r) => v + r[k], 0);
   modal(
-    `<h2>Run history</h2><p class="subtle">${esc(state.mode)} · ${batch ? "Scheduled every 15 minutes. GitHub can delay starts." : "Checks every " + state.interval + " seconds while online. Empty polls are omitted."}</p>` +
+    `<h2>Run history</h2>${finished.length ? `<div class="strip">${complete} of ${finished.length} recent runs complete · ${total("processed")} processed · ${total("failed")} failed · ${total("writes")} row updates</div>` : ""}<p class="subtle">${esc(state.mode)} · ${batch ? "Scheduled every 15 minutes. GitHub can delay starts." : "Checks every " + state.interval + " seconds while online. Empty polls are omitted."}</p>` +
       (state.runs
         .map(
           (r) =>
@@ -297,8 +311,13 @@ async function load() {
     )
       notice("");
     state.companies.sort(
-      (a, b) => order(a) - order(b) || b.updated.localeCompare(a.updated),
+      (a, b) =>
+        order(a) - order(b) ||
+        (b.decision?.confidence ?? 0) - (a.decision?.confidence ?? 0) ||
+        sourceCount(b) - sourceCount(a) ||
+        a.name.localeCompare(b.name),
     );
+    overview();
     const key = JSON.stringify(state.companies);
     if (key !== last) {
       last = key;
@@ -339,5 +358,147 @@ $("run").onclick = async () => {
     notice("Could not reach the worker. Try again.");
   }
 };
+
+function overview() {
+  const counts = ["Pursue", "Verify", "Pass", "Retry"].map((v) => [
+    v,
+    state.companies.filter((c) => verdict(c) === v).length,
+  ]);
+  $("metrics").innerHTML = counts
+    .filter(([v, n]) => n || v !== "Retry")
+    .map(
+      ([v, n]) =>
+        `<button data-count="${v}" title="Filter by ${v}"><b>${n}</b>${tag(v)}</button>`,
+    )
+    .join("");
+  $("activity").hidden = !state.active;
+  if (state.active)
+    $("activity").innerHTML =
+      `<b>${esc(state.active)}</b> ${steps(state.events)}`;
+  $("compare").disabled = !state.companies.length;
+}
+function steps(events = []) {
+  return events
+    .map(
+      (e) =>
+        `<span class="event"><small>${clock(e.at)}</small>${esc(e.step)}</span>`,
+    )
+    .join("");
+}
+function timeline(c) {
+  modal(`<div class="label">Run trace &nbsp; / &nbsp; ${esc(c.host)}</div><h2>${date(c.updated)}</h2><p>Evidence captured ${date(c.collected || c.updated)} at ${clock(c.collected || c.updated)}. Stage start times are local to your browser.</p>
+ <div class="trace">${steps(c.events) || "Stage timestamps unavailable for this older record."}</div>
+ <div class="strip">${c.synced ? "Output synced" : "Sync unconfirmed"} · ${esc(state.mode)}</div>`);
+}
+$("metrics").onclick = (e) => {
+  const v = e.target.closest("[data-count]")?.dataset.count;
+  if (!v) return;
+  $("fit").value = $("fit").value === v ? "All" : v;
+  $("search").value = "";
+  list();
+};
+function compare() {
+  const rows = state.companies;
+  const first = chosen() || rows[0],
+    other = rows.find((c) => c !== first) || first;
+  const column = (c) =>
+    `<div class="duel">${tag(verdict(c))}<h3>${esc(c.name)}</h3><div class="label">Testable action</div><p>${esc(c.decision?.review?.fixture?.action || c.decision?.task || "No supported pilot")}</p><div class="label">Resolve before a pilot</div><p>${esc(c.decision?.review?.fixture?.prerequisite || c.decision?.question || c.error)}</p><button class="link" data-open="${esc(c.host)}">Open report →</button></div>`;
+  modal(
+    `<div class="label">Opportunity matrix</div><h2>Compare partners</h2><p class="subtle">Ordered by verdict, then confidence and cited page count. A high confidence Pass still means skip outreach.</p>
+ <div class="matrix"><table><thead><tr><th>Company</th><th>Call</th><th>Confidence</th><th>Pages cited</th><th>Review</th></tr></thead><tbody>
+ ${rows.map((c) => `<tr><td><button class="link" data-open="${esc(c.host)}">${esc(c.name)}</button></td><td>${tag(verdict(c))}</td><td>${c.decision ? c.decision.confidence + "%" : "—"}</td><td>${sourceCount(c)}</td><td>${esc(c.decision?.review?.support || "Pending")}</td></tr>`).join("")}</tbody></table></div>
+ <div class="pair">${[first, other].map((c, i) => `<div><select aria-label="Company ${i + 1}" id="choice${i}">${rows.map((r) => `<option value="${esc(r.host)}" ${r === c ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select><div id="side${i}">${column(c)}</div></div>`).join("")}</div>`,
+    true,
+  );
+  for (const i of [0, 1])
+    $("choice" + i).onchange = (e) => {
+      $("side" + i).innerHTML = column(
+        rows.find((r) => r.host === e.target.value),
+      );
+    };
+}
+$("compare").onclick = compare;
+$("modal").addEventListener("click", (e) => {
+  const host = e.target.dataset.open;
+  if (!host) return;
+  dialog.close();
+  $("search").value = "";
+  $("fit").value = "All";
+  list();
+  document.querySelector(`[data-host="${CSS.escape(host)}"]`)?.click();
+});
+function pilot(c) {
+  const plan = blueprint(c);
+  modal(
+    `<div class="label">Pilot blueprint &nbsp; / &nbsp; ${esc(c.name)}</div>
+ <h2>Test the grader</h2><p class="subtle">Simulate an agent’s output on two fictional records. This never changes a live account. The fields are proposed for a replica.</p>
+ <div class="tabs">${plan.cases.map((t, i) => `<button id="case${i}">0${i + 1} &nbsp; ${t.name}</button>`).join("")}</div>
+ <div id="exercise"></div><div class="prereq"><b>Before a real pilot</b><p>${esc(plan.prerequisite)}</p>
+ <a class="link" href="${esc(plan.basis.url)}" target="_blank" rel="noopener noreferrer">${esc(plan.basis.id)} · ${esc(plan.basis.kind)} ↗</a> &nbsp; “${esc(plan.basis.quote)}”</div>
+ <button class="outline" id="download">Download 3 test cases · JSON ↓</button>`,
+    true,
+  );
+  function scenario(i) {
+    const t = plan.cases[i];
+    plan.cases.forEach((_, j) =>
+      $("case" + j).setAttribute("aria-pressed", i === j),
+    );
+    $("exercise").innerHTML =
+      `<h3>${esc(t.instruction)}</h3><p class="subtle">Compare the final ${esc(plan.field)} for each ${esc(plan.record)}. Leave absent records blank.</p>
+ <div class="grid"><b>Record</b><b>Before</b><b>Expected</b><b>Agent output</b>
+ ${["A", "B"].map((k) => `<b>${k === "A" ? "A · target" : "B · control"}</b><span>${esc(t.start[k] ?? "Absent")}</span><span>${esc(t.expected[k] ?? "Absent")}</span><input autocomplete="off" aria-label="Record ${k}" id="value${k}" value="${esc(t.expected[k] ?? "")}">`).join("")}</div>
+ <div class="actions"><button class="primary" id="grade">Grade output</button><button class="link" id="corrupt">Try a side effect</button><button class="link" id="reset">Reset</button></div><div aria-live="polite" class="result" id="result">Edit either output or try a side effect.</div>`;
+    function check() {
+      const result = grade(
+        t,
+        Object.fromEntries(
+          ["A", "B"].map((k) => [k, $("value" + k).value || null]),
+        ),
+      );
+      $("result").className = "result " + (result.pass ? "good" : "bad");
+      $("result").textContent = result.pass
+        ? "Pass · Both records match the expected state."
+        : "Fail · " + result.failures.join(" ");
+    }
+    $("grade").onclick = check;
+    $("corrupt").onclick = () => {
+      $("valueB").value = "Changed";
+      check();
+    };
+    $("reset").onclick = () => scenario(i);
+    $("valueA").oninput = $("valueB").oninput = () => {
+      $("result").className = "result";
+      $("result").textContent = "Output changed. Grade again.";
+    };
+  }
+  plan.cases.forEach((_, i) => ($("case" + i).onclick = () => scenario(i)));
+  scenario(0);
+  $("download").onclick = () => {
+    const a = document.createElement("a");
+    a.download = c.host + "-pilot.json";
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(plan, null, 2)], { type: "application/json" }),
+    );
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  };
+}
+function theme(mode) {
+  document.documentElement.dataset.theme = mode;
+  $("theme").setAttribute("aria-pressed", mode === "dark");
+}
+try {
+  theme(localStorage.getItem("trace-theme") || "light");
+} catch {
+  theme("light");
+}
+$("theme").onclick = () => {
+  const mode =
+    document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  theme(mode);
+  try {
+    localStorage.setItem("trace-theme", mode);
+  } catch {}
+};
 load();
-setInterval(load, batch ? 45000 : 3500);
+setInterval(load, batch ? 45000 : 2000);
