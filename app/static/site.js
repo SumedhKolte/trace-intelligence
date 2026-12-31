@@ -160,6 +160,7 @@ function sources() {
     `<div class="section-head">Evidence <span>${new Set(c.evidence.map((e) => e.url)).size} pages</span></div>
   ${d ? `<div class="mode">${["Cited", "All excerpts"].map((v) => `<button class="${v === view ? "on" : ""}" data-view="${v}">${v} (${v === "Cited" ? d.citations.length : c.evidence.length})</button>`).join("")}</div>` : ""}
   <div id="evidence">${es.map((e) => `<div class="ev ${hidden.has(e.url) ? "dim" : ""}" id="ev-${e.id}"><div class="evtop"><span class="ref">${e.id}</span><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.kind)} ↗</a><span class="grow"></span>${esc(e.method)}</div><p>“${esc(e.quote)}”</p></div>`).join("") || '<p class="note">No usable excerpts yet.</p>'}</div>
+  ${!batch && state.explorer?'<p class="note"><a class="link" href="/explore/" target="_blank" rel="noopener">Search across companies by meaning ↗</a></p>':""}
   ${c.gaps.length ? `<p class="note">Unavailable during research &nbsp; ${esc(c.gaps.join(", "))}</p>` : ""}
   ${
     d
@@ -304,6 +305,11 @@ async function load() {
       $("hint").textContent =
         "Add a domain in the shared Sheet. Checks are scheduled every 15 minutes. GitHub can delay starts. Repository writers can start a run from Actions.";
     }
+    if (batch && state.live) {
+      $("run").textContent = "Live app ↗";
+      $("hint").textContent =
+        "This is a saved snapshot. Open the live app to check the Sheet now or follow a run.";
+    }
     if (state.issue) notice(state.issue);
     else if (
       $("notice").textContent.startsWith("Sync failed") ||
@@ -334,7 +340,9 @@ async function load() {
 $("run").onclick = async () => {
   if (batch) {
     window.open(
-      "https://github.com/SumedhKolte/trace-intelligence/actions/workflows/research.yml",
+      state?.live
+        ? state.live + "/#" + (selected || "")
+        : "https://github.com/SumedhKolte/trace-intelligence/actions/workflows/research.yml",
       "_blank",
       "noopener",
     );

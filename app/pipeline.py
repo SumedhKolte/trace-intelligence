@@ -76,6 +76,7 @@ class Pipeline:
         self.active_hosts = set()
         self.events = []
         self.synced = set()
+        self.public_excerpts = []
 
     def mark(self, phase):
         self.phase = phase
@@ -299,6 +300,18 @@ class Pipeline:
                     except Exception as exc:
                         # Audit history is best effort and must not invalidate a saved verdict.
                         print("Run summary unavailable:", type(exc).__name__, flush=True)
+                if (
+                    run_id
+                    or writes
+                    or not self.public_excerpts
+                    or self.last_domains != self.active_hosts
+                ):
+                    self.public_excerpts = [
+                        {"domain": item["host"], "quote": e["quote"], "source": e["url"]}
+                        for item in self.state()["companies"]
+                        for e in item["evidence"]
+                    ][:1000]
+                    self.last_domains = self.active_hosts.copy()
                 self.events = []
                 self.phase = "Idle"
                 self.active = None

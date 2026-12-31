@@ -1,6 +1,6 @@
 # Trace
 
-[Open the deployed dashboard](https://sumedhkolte.github.io/trace-intelligence/) · [Latest JSON](https://sumedhkolte.github.io/trace-intelligence/state.json)
+[Open the deployed dashboard](https://sumedh3456-trace-intelligence.hf.space/) · [Latest JSON](https://sumedh3456-trace-intelligence.hf.space/api/state)
 
 **Which software companies should a founder approach about an AI evaluation pilot?**
 
@@ -12,17 +12,19 @@ Trace reads company domains from Google Sheets. For each company it recommends a
 
 ## A two-minute review
 
-1. Open [Sentry](https://sumedhkolte.github.io/trace-intelligence/#sentry.io) and click **Test the pilot**. Grade the proposed output. Choose **Try a side effect**. The intended pull request still exists, but the grader now fails the attempt because the control record changed.
-2. Open [Stripe](https://sumedhkolte.github.io/trace-intelligence/#stripe.com) and expand **Inspect first judgment**. The initial proposal included marking an invoice paid. The citations support creating an invoice. The second review caught the gap and moved the recommendation to Verify.
+1. Open [Sentry](https://sumedh3456-trace-intelligence.hf.space/#sentry.io) and click **Test the pilot**. Grade the proposed output. Choose **Try a side effect**. The intended pull request still exists, but the grader now fails the attempt because the control record changed.
+2. Open [Stripe](https://sumedh3456-trace-intelligence.hf.space/#stripe.com) and expand **Inspect first judgment**. The initial proposal included marking an invoice paid. The citations support creating an invoice. The second review caught the gap and moved the recommendation to Verify.
 3. Choose **Compare partners** to see the proposed action and the question to resolve for each candidate. The table sorts by verdict, confidence, cited pages and name. **Trace run** shows actual stage start times. **Run history** reports counts across the last 12 logged runs, including failed attempts.
 
 These are examples from the original review set. A fresh run can change a decision.
 
+You can also [search public excerpts by meaning](https://sumedh3456-trace-intelligence.hf.space/explore/). MiniLM embeds the query and up to 1,000 saved passages on demand. Cosine similarity ranks the ten closest excerpts. This optional Gradio feature uses shared ZeroGPU capacity. A search can queue or exhaust its free allowance. Research and verdicts use a separate CPU worker and Groq.
+
 ## Try it
 
-The hosted Pages edition uses a scheduled Docker job. Each successful batch publishes an interactive, read-only dashboard. The cron expression requests a check every 15 minutes. GitHub may delay or skip starts, sometimes for hours. The dashboard displays the last actual check in your local time. **View runs** opens the workflow. A repository writer can select **Run workflow** for an immediate check. The same code also runs as a continuous web service with a **Run now** button and a 45-second poll. The walkthrough shows the continuous service running locally.
+The [live Space](https://sumedh3456-trace-intelligence.hf.space/) checks for new rows 45 seconds after each run finishes. Free hardware can sleep during inactivity. Allow time for a cold start. The [Pages backup](https://sumedhkolte.github.io/trace-intelligence/) displays a saved snapshot if the live service is unavailable. GitHub Actions requests a check every 15 minutes and mirrors the public results when the worker is idle. GitHub can delay scheduled starts. The demo shows the same service running locally.
 
-1. Open the separately shared Google Sheet. In **Companies**, add a public domain such as `asana.com` in column A. The display name in B is optional. Leave C blank.
+1. Open the separately shared Google Sheet. In **Companies**, add a public domain such as `github.com` in column A. The display name in B is optional. Leave C blank.
 2. In continuous service mode the worker checks every 45 seconds. **Run now** checks immediately. New rows appear in the dashboard once research finishes. A public visitor can trigger a check but cannot submit an arbitrary URL through the API.
 3. Click an evidence ID to locate the cited excerpt. Open **What if a source is wrong?** and deselect a page. This recomputes the confidence ceiling using the remaining pages locally. It neither changes the record nor calls the LLM again.
 4. In continuous service mode click **Run now** again and check **Run history**. An unchanged list should produce zero new assessments. Change the Refresh value in C to force fresh research.
@@ -134,7 +136,9 @@ docker run --rm -p 127.0.0.1:7860:7860 -v trace-data:/srv/trace/data \
 
 **Batch deployment** — Enable GitHub Pages with Actions as source. Set SHEET_ID, GOOGLE_SERVICE_ACCOUNT_JSON and LLM_KEY as Actions secrets. Leave TRACE_URL unset. Update the Pages URL in research.yml and links in site.js for your fork. The batch image restores Firestore, processes the queue once, and exports only the UI and public JSON to Pages. The last successful deployment stays readable between runs. Run history includes up to 12 recent summaries. GitHub Actions has job-level logs.
 
-**Continuous service** — On a free CPU Docker Space, use port 7860 and copy the Dockerfile, .dockerignore, requirements.txt and app directory. Set credentials in Space secrets, enable FIRESTORE and set PUBLIC_URL. Do not place secrets in a repository or Docker build arguments. Configure the GitHub Actions repository variable TRACE_URL with that same origin and the repository secret RUN_SECRET with the matching token. Run the Scheduled research workflow once to verify deployment.
+**Continuous service** — Run the Docker image on a compatible host, or use a free Gradio ZeroGPU Space if eligible. For the latter, copy the contents of `space/` to the root of the Space and include the entire `app/` directory next to `serve.py`. Update the links in the Space card. The hosted runtime builds a container from the Gradio configuration, with Chromium installed via `packages.txt`. Set `CHROMIUM_EXECUTABLE=/usr/bin/chromium`, `FIRESTORE=1` and `PUBLIC_URL` to the app origin. Store the service account JSON, Sheet ID, Groq key and scheduler token in Space secrets using the environment variable names above. Use only a repository-scoped deployment token. No Hugging Face write token is needed at runtime.
+
+Configure the GitHub Actions variable `TRACE_URL` with the same origin and the secret `RUN_SECRET` with the matching scheduler token. Run Scheduled research once to verify the handoff. With this variable set, the workflow calls the live worker and publishes its public state to Pages. The independent batch writer stays off. To revert, stop the live worker before removing the variable and running the batch workflow. This prevents two writers from processing the same Sheet.
 
 ### Query and trigger
 

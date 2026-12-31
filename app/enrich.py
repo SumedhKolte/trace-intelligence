@@ -137,6 +137,7 @@ async def page_html(url, root):
 async def render(host, scripted=True):
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
+            executable_path=os.getenv("CHROMIUM_EXECUTABLE"),
             env={k: os.environ[k] for k in ("PATH", "HOME", "LANG", "TMPDIR") if k in os.environ},
             args=["--disable-quic", "--disable-background-networking", "--disable-webrtc"],
         )

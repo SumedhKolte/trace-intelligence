@@ -77,7 +77,12 @@ async def health():
 @app.get("/api/state")
 async def state():
     worker = app.state.worker
-    return {**worker.state(), "interval": INTERVAL, "sheet": os.getenv("SHEET_URL", "")}
+    return {
+        **worker.state(),
+        "interval": INTERVAL,
+        "sheet": os.getenv("SHEET_URL", ""),
+        "explorer": getattr(app.state, "explorer", False),
+    }
 
 
 @app.get("/api/companies/{domain}")

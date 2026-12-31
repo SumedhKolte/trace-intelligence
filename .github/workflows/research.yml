@@ -11,18 +11,37 @@ jobs:
   start:
     if: vars.TRACE_URL != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Start the deployed worker
         env:
           TRACE_URL: ${{ vars.TRACE_URL }}
           RUN_SECRET: ${{ secrets.RUN_SECRET }}
         run: |
           test -n "$RUN_SECRET" && test -n "$TRACE_URL" || exit 1
-          curl --fail-with-body --silent --show-error --max-time 45 --retry 3 --retry-delay 10 \
+          curl --fail --silent --show-error --max-time 45 --retry 3 --retry-delay 10 \
             --request POST --header "Authorization: Bearer $RUN_SECRET" "$TRACE_URL/api/run"
-          sleep 5
-          curl --fail --silent --show-error "$TRACE_URL/healthz" | jq -e '.status == "ok"'
+      - name: Mirror the last complete public state
+        env:
+          TRACE_URL: ${{ vars.TRACE_URL }}
+        run: |
+          for attempt in {1..35}; do
+            sleep 5
+            curl -fsS --max-time 12 "$TRACE_URL/api/state" -o snapshot.json || continue
+            if jq -e '.phase=="Idle" and .checked!=null and .issue==""' snapshot.json >/dev/null; then
+              python -m app.publish snapshot.json
+              exit 0
+            fi
+          done
+          exit 1
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
   batch:
     if: vars.TRACE_URL == ''
     runs-on: ubuntu-latest
@@ -56,7 +75,8 @@ jobs:
         with:
           path: public
   deploy:
-    needs: batch
+    needs: [start, batch]
+    if: always() && !cancelled() && (needs.start.result == 'success' || needs.batch.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       pages: write

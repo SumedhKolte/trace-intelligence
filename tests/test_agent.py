@@ -395,3 +395,28 @@ async def test_review_retry_and_legacy_upgrade(worker, monkeypatch):
         "Saving decision",
     ]
     assert worker.hits == ["linear.app"]
+
+
+def test_pages_snapshot(tmp_path):
+    from app.publish import publish
+
+    data = {"companies": [], "sheet": "private", "interval": 45}
+    out = tmp_path / "public"
+    publish(data, out, "https://trace.example.org")
+    view = json.loads((out / "state.json").read_text())
+    assert data["interval"] == 45
+    assert view["sheet"] == "" and view["live"] == "https://trace.example.org"
+    assert view["batch"] and (out / "pilot.js").exists()
+    assert 'data-batch="true"' in (out / "index.html").read_text()
+    publish(data, out)
+    assert not json.loads((out / "state.json").read_text())["live"]
+
+
+@pytest.mark.asyncio
+async def test_only_current_public_evidence_is_searchable(worker):
+    await worker.run("Poll")
+    assert {r["domain"] for r in worker.public_excerpts} == {"cal.com", "linear.app"}
+    worker.sheet.path.write_text(json.dumps([["cal.com"]]))
+    await worker.run("Poll")
+    assert {r["domain"] for r in worker.public_excerpts} == {"cal.com"}
+    assert all(set(row) == {"domain", "quote", "source"} for row in worker.public_excerpts)
